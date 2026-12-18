@@ -122,33 +122,35 @@ ISFParser.prototype.buildFragmentShader = function buildFragmentShader() {
 };
 
 ISFParser.prototype.replaceSpecialFunctions = function replaceSpecialFunctions(source) {
-  let regex;
-
-  // IMG_THIS_PIXEL
-  regex = /IMG_THIS_PIXEL\((.+?)\)/g;
-  source = source.replace(regex, (fullMatch, innerMatch) => `texture2D(${innerMatch}, isf_FragNormCoord)`);
-
-  // IMG_THIS_NORM_PIXEL
-  regex = /IMG_THIS_NORM_PIXEL\((.+?)\)/g;
-  source = source.replace(regex, (fullMatch, innerMatch) => `texture2D(${innerMatch}, isf_FragNormCoord)`);
-
-  // IMG_PIXEL
-  regex = /IMG_PIXEL\((.+?)\s?,\s?(.+?\)?\.?.*)\)/g;
-  source = source.replace(regex, (fullMatch, sampler, coord) => {
-    return `texture2D(${sampler}, (${coord}) / RENDERSIZE)`;
-  });
-
-  // IMG_NORM_PIXEL
-  regex = /IMG_NORM_PIXEL\((.+?)\s?,\s?(.+?\)?\.?.*)\)/g;
-  source = source.replace(regex, (fullMatch, sampler, coord) => {
-    return `VVSAMPLER_2DBYNORM(${sampler}, _${sampler}_imgRect, _${sampler}_imgSize, _${sampler}_flip, ${coord})`;
-  });
-
-  // IMG_SIZE
-  regex = /IMG_SIZE\((.+?)\)/g;
-  source = source.replace(regex, (fullMatch, imgName) => {
-    return `_${imgName}_imgSize`;
-  });
+  // ISF coordinates can contain nested function calls and commas.
+  const call = /\b(IMG_THIS_NORM_PIXEL|IMG_THIS_PIXEL|IMG_NORM_PIXEL|IMG_PIXEL|IMG_SIZE)\s*\(/g;
+  let match;
+  while ((match = call.exec(source))) {
+    let depth = 1;
+    let comma = -1;
+    let end = call.lastIndex;
+    for (; end < source.length && depth; end++) {
+      const char = source[end];
+      if (char === '(') depth++;
+      else if (char === ')') depth--;
+      else if (char === ',' && depth === 1 && comma === -1) comma = end;
+    }
+    const hasCoord = match[1] === 'IMG_PIXEL' || match[1] === 'IMG_NORM_PIXEL';
+    if (depth || (hasCoord && comma === -1) || (!hasCoord && comma !== -1)) {
+      throw new Error('Invalid ' + match[1]);
+    }
+    const sampler = source.slice(call.lastIndex, comma === -1 ? end - 1 : comma).trim();
+    const coord = hasCoord ? source.slice(comma + 1, end - 1).trim() : 'isf_FragNormCoord';
+    if (!sampler || !coord) throw new Error('Invalid ' + match[1]);
+    let replacement;
+    if (match[1] === 'IMG_SIZE') replacement = `_${sampler}_imgSize`;
+    else {
+      const fn = match[1] === 'IMG_PIXEL' ? 'VVSAMPLER_2DBYPIXEL' : 'VVSAMPLER_2DBYNORM';
+      replacement = `${fn}(${sampler}, _${sampler}_imgRect, _${sampler}_imgSize, _${sampler}_flip, ${coord})`;
+    }
+    source = source.slice(0, match.index) + replacement + source.slice(end);
+    call.lastIndex = match.index;
+  }
   return source;
 };
 

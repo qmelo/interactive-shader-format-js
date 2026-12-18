@@ -44,10 +44,7 @@ ISFGLProgram.prototype.createShader = function createShader(src, type) {
   if (!compiled) {
     const lastError = this.gl.getShaderInfoLog(shader);
     console.log('Error Compiling Shader ', lastError);
-    throw new Error({
-      message: lastError,
-      type: 'shader',
-    });
+    throw new Error(lastError);
   }
   return shader;
 };
@@ -61,10 +58,7 @@ ISFGLProgram.prototype.createProgram = function createProgram(vShader, fShader) 
   if (!linked) {
     const lastError = this.gl.getProgramInfoLog(program);
     console.log('Error in program linking', lastError);
-    throw new Error({
-      message: lastError,
-      type: 'program',
-    });
+    throw new Error(lastError);
   }
   return program;
 };

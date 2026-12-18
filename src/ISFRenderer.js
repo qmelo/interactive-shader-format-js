@@ -303,20 +303,25 @@ ISFRenderer.prototype.draw = function draw(destination) {
   this.program.use();
   this.setDateUniforms();
 
+  // Resize before binding input textures: setSize changes the active texture binding.
+  const passes = this.model.passes;
+  for (const pass of passes) {
+    if (pass.target) {
+      pass.buffer.setSize(this.evaluateSize(destination, pass.width), this.evaluateSize(destination, pass.height));
+    }
+  }
+  this.pushTextures();
   const buffers = this.renderBuffers;
   for (let i = 0; i < buffers.length; ++i) {
     const buffer = buffers[i];
-    const readTexture = buffer.readTexture();
-    const loc = this.program.getUniformLocation(buffer.name);
-    readTexture.bind(loc);
     if (buffer.name) {
+      buffer.readTexture().bind(this.program.getUniformLocation(buffer.name));
       this.setValue(`_${buffer.name}_imgSize`, [buffer.width, buffer.height]);
       this.setValue(`_${buffer.name}_imgRect`, [0, 0, 1, 1]);
       this.setValue(`_${buffer.name}_flip`, false);
     }
   }
   let lastTarget = null;
-  const passes = this.model.passes;
   for (let i = 0; i < passes.length; ++i) {
     const pass = passes[i];
     this.setValue('PASSINDEX', i);
@@ -324,7 +329,6 @@ ISFRenderer.prototype.draw = function draw(destination) {
     if (pass.target) {
       const w = this.evaluateSize(destination, pass.width);
       const h = this.evaluateSize(destination, pass.height);
-      buffer.setSize(w, h);
       const writeTexture = buffer.writeTexture();
       this.gl.bindFramebuffer(this.gl.FRAMEBUFFER, buffer.fbo);
       this.gl.framebufferTexture2D(
@@ -339,19 +343,21 @@ ISFRenderer.prototype.draw = function draw(destination) {
     } else {
       const renderWidth = destination.width;
       const renderHeight = destination.height;
-      this.gl.bindTexture(this.gl.TEXTURE_2D, null);
       this.gl.bindFramebuffer(this.gl.FRAMEBUFFER, null);
       this.setValue('RENDERSIZE', [renderWidth, renderHeight]);
       lastTarget = null;
       this.gl.viewport(0, 0, renderWidth, renderHeight);
     }
+    if (this.gl.checkFramebufferStatus(this.gl.FRAMEBUFFER) !== this.gl.FRAMEBUFFER_COMPLETE) {
+      throw new Error('ISF framebuffer is incomplete');
+    }
     this.gl.drawArrays(this.gl.TRIANGLES, 0, 6);
-    this.gl.bindTexture(this.gl.TEXTURE_2D, null);
     this.gl.bindFramebuffer(this.gl.FRAMEBUFFER, null);
-  }
-
-  for (let i = 0; i < buffers.length; ++i) {
-    buffers[i].flip();
+    // Later passes must sample the result of this pass, not the previous frame.
+    if (pass.target) {
+      buffer.flip();
+      buffer.readTexture().bind(this.program.getUniformLocation(buffer.name));
+    }
   }
   if (lastTarget) {
     this.paintToScreen(destination, lastTarget);
@@ -360,7 +366,7 @@ ISFRenderer.prototype.draw = function draw(destination) {
 
 ISFRenderer.prototype.evaluateSize = function evaluateSize(destination, formula) {
   formula += '';
-  let s = formula.replace('$WIDTH', destination.offsetWidth || destination.width).replace('$HEIGHT', destination.offsetHeight || destination.height);
+  let s = formula.replace('$WIDTH', destination.width || destination.offsetWidth).replace('$HEIGHT', destination.height || destination.offsetHeight);
   for (const name in this.uniforms) {
     if ({}.hasOwnProperty.call(this.uniforms, name)) {
       const uniform = this.uniforms[name];
